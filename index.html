@@ -1,0 +1,686 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>손의 자유도 세어 보기</title>
+<style>
+  :root{
+    --bg:#0b1a2e; --panel:#12243d; --line:#2a4063; --text:#ffffff; --sub:#b9c6da;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    background:var(--bg); color:var(--text);
+    font-family:system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;
+    word-break:keep-all; line-height:1.45;
+    -webkit-tap-highlight-color:transparent;
+  }
+  button{font:inherit; color:inherit; cursor:pointer}
+  .wrap{max-width:1180px; margin:0 auto; padding:16px 16px 28px}
+  header h1{margin:0; font-size:clamp(22px,3.2vw,30px); text-wrap:balance}
+  header p{margin:4px 0 0; font-size:clamp(15px,2vw,18px); color:#ffe08a; font-weight:700; text-wrap:balance}
+
+  .bar{
+    margin-top:14px; padding:12px 14px; background:var(--panel); border:1px solid var(--line);
+    border-radius:14px; display:flex; flex-wrap:wrap; align-items:center; gap:12px 18px;
+  }
+  .counter{display:flex; align-items:baseline; gap:8px; white-space:nowrap}
+  .counter small{color:var(--sub); font-size:14px}
+  .counter b{font-size:40px; line-height:1; min-width:1.3em; text-align:right; font-variant-numeric:tabular-nums}
+  .counter span{color:var(--sub); font-size:16px}
+  .sum{display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:15px; flex:1 1 320px}
+  .sum .chip{
+    padding:3px 9px; border-radius:999px; font-weight:700; color:#0b1a2e; white-space:nowrap;
+    transition:opacity .25s;
+  }
+  .sum .chip.off{opacity:.25}
+  .sum .op{color:var(--sub)}
+  .sum .total{font-size:20px; font-weight:800; transition:opacity .25s}
+  .sum .total.off{opacity:.25}
+  .controls{display:flex; flex-wrap:wrap; gap:10px; align-items:center}
+  .btn{
+    min-height:44px; padding:8px 16px; border-radius:10px; border:1px solid var(--line);
+    background:#1b3354; font-weight:700; white-space:nowrap;
+  }
+  .btn.primary{background:#ffffff; color:#0b1a2e; border-color:#fff}
+  .btn:hover{filter:brightness(1.12)}
+  .toggle{display:flex; align-items:center; gap:8px; min-height:44px; cursor:pointer; white-space:nowrap; font-weight:600}
+  .toggle input{position:absolute; opacity:0; pointer-events:none}
+  .toggle i{
+    width:46px; height:26px; border-radius:999px; background:#31486b; position:relative; transition:background .2s; flex:none;
+  }
+  .toggle i::after{
+    content:""; position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:50%;
+    background:#fff; transition:transform .2s;
+  }
+  .toggle input:checked + i{background:#aab4c3}
+  .toggle input:checked + i::after{transform:translateX(20px)}
+  .toggle input:focus-visible + i{outline:2px solid #fff; outline-offset:2px}
+
+  main{display:grid; grid-template-columns:minmax(0,1fr) 360px; gap:16px; margin-top:16px; align-items:start}
+  .stage{
+    position:relative; background:#0e2038; border:1px solid var(--line); border-radius:16px; overflow:hidden;
+  }
+  #svg{display:block; width:100%; height:min(72vh,680px); min-height:420px; touch-action:pan-y; user-select:none; -webkit-user-select:none; cursor:grab}
+  #svg.dragging{cursor:grabbing}
+  .views{position:absolute; top:10px; right:10px; display:flex; gap:6px}
+  .views button{min-width:44px; min-height:44px; padding:6px 12px; border-radius:10px; border:1px solid var(--line); background:#1b3354; font-weight:700; font-size:14px}
+  .views button.on{background:#fff; color:#0b1a2e; border-color:#fff}
+  .hint{margin:0; padding:8px 12px 10px; font-size:13px; color:var(--sub); text-align:center}
+  #zoomOut{
+    position:absolute; top:10px; left:10px; display:none;
+  }
+  .stage.zoomed #zoomOut{display:block}
+
+  aside{display:flex; flex-direction:column; gap:12px}
+  .card{
+    background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:14px;
+    display:flex; gap:12px; align-items:flex-start; min-height:104px;
+  }
+  .card .num{
+    flex:none; min-width:52px; height:52px; padding:0 10px; border-radius:26px; display:grid; place-items:center;
+    font-size:22px; font-weight:800; background:#31486b; color:#fff; white-space:nowrap;
+  }
+  .card .grp{font-size:13px; color:var(--sub); margin:0}
+  .card h2{margin:1px 0 4px; font-size:18px; text-wrap:balance}
+  .card p.dir{margin:0; font-size:15px; color:#e4ecf8}
+
+  .groups{display:flex; flex-direction:column; gap:8px}
+  .grow{
+    background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:8px;
+    display:flex; flex-wrap:wrap; align-items:center; gap:6px;
+  }
+  .gname{
+    min-height:44px; min-width:92px; padding:6px 10px; border-radius:9px; border:2px solid; background:transparent;
+    font-weight:800; display:flex; align-items:center; gap:6px; justify-content:center;
+  }
+  .gname::after{content:"▶"; font-size:11px; opacity:.8}
+  .nbtn{
+    width:44px; height:44px; border-radius:50%; border:0; font-weight:800; font-size:16px; color:#0b1a2e;
+  }
+  .nbtn.on{outline:3px solid #fff; outline-offset:1px}
+  .xbtn{
+    min-height:44px; padding:6px 12px; border-radius:9px; border:1px dashed; background:transparent; font-weight:700; flex:1 1 100%;
+  }
+  .gname:hover,.nbtn:hover,.xbtn:hover{filter:brightness(1.15)}
+
+  footer{margin-top:18px; text-align:center}
+  footer .final{margin:0; font-size:clamp(16px,2.2vw,19px); font-weight:700; text-wrap:balance}
+  footer .note{margin:8px 0 0; font-size:12.5px; color:var(--sub); text-wrap:balance}
+
+  /* SVG */
+  .fg,.palm{cursor:zoom-in; transition:opacity .25s}
+  .badge{cursor:pointer; transition:opacity .25s}
+  .badge text{font-weight:800; font-size:15px; text-anchor:middle; dominant-baseline:central; pointer-events:none}
+  .badge:focus{outline:none}
+  .badge:focus-visible .dot{stroke:#fff; stroke-width:3}
+  .leader{stroke:#ffffff; stroke-opacity:.55; stroke-width:1.5; stroke-dasharray:3 3; transition:opacity .25s}
+  .halo{fill:none; stroke:#fff; stroke-width:4; display:none; pointer-events:none}
+  .halo.on{display:block; animation:pulse .7s ease-in-out infinite alternate}
+  @keyframes pulse{from{stroke-opacity:1}to{stroke-opacity:.35}}
+  .flabel{font-size:15px; font-weight:700; text-anchor:middle; dominant-baseline:central; pointer-events:none}
+
+  @media (max-width:880px){
+    main{grid-template-columns:1fr}
+    #svg{height:min(118vw,70vh); min-height:360px}
+    .counter b{font-size:34px}
+    .controls{width:100%}
+    .controls .btn{flex:1}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>손의 자유도 세어 보기</h1>
+    <p>따로 움직일 수 있는 방향 하나 = 자유도 1개</p>
+  </header>
+
+  <section class="bar" aria-label="자유도 세기">
+    <div class="counter"><small>센 자유도</small><b id="count">0</b><span id="countTotal">/ 23</span></div>
+    <div class="sum" id="sum"></div>
+    <div class="controls">
+      <button class="btn primary" id="tourBtn">▶ 처음부터 다 보기</button>
+      <label class="toggle"><input type="checkbox" id="wristToggle"><i></i>손목까지 보기</label>
+    </div>
+  </section>
+
+  <main>
+    <div class="stage" id="stage">
+      <svg id="svg" role="img" aria-label="손바닥이 보이는 3D 손 그림. 관절마다 자유도 번호가 붙어 있어요."></svg>
+      <div class="views" aria-label="보는 방향"><button data-view="front">정면</button><button data-view="tilt">비스듬히</button><button data-view="side">옆</button></div>
+      <button class="btn" id="zoomOut">← 전체 보기</button>
+      <p class="hint">번호를 누르면 움직여요 · 그림을 끌면 돌아가요 · 손가락을 누르면 크게 보여요</p>
+    </div>
+
+    <aside>
+      <div class="card" id="card" aria-live="polite">
+        <div class="num" id="cardNum">?</div>
+        <div>
+          <p class="grp" id="cardGrp">설명</p>
+          <h2 id="cardName">번호를 눌러 보세요</h2>
+          <p class="dir" id="cardDir">그 자유도가 어느 방향으로 움직이는지 보여 줘요.</p>
+        </div>
+      </div>
+      <div class="groups" id="groups"></div>
+    </aside>
+  </main>
+
+  <footer>
+    <p class="final">자유도 1개마다 로봇에는 모터 1개가 필요해요. 오늘 우리 로봇손은 모터 5개 → 자유도 5개!</p>
+    <p class="note">자유도는 세는 방식에 따라 조금씩 달라요. 손목과 팔까지 세면 27개 안팎으로 보기도 해요</p>
+  </footer>
+</div>
+
+<script>
+'use strict';
+/* ---------- 데이터 ---------- */
+const NAVY = '#0b1a2e';
+const GROUPS = [
+  {key:'index',  name:'검지',   color:'#ff9f43', ink:NAVY,   ids:[1,2,3,4]},
+  {key:'middle', name:'중지',   color:'#ffd43b', ink:NAVY,   ids:[5,6,7,8]},
+  {key:'ring',   name:'약지',   color:'#51cf66', ink:NAVY,   ids:[9,10,11,12]},
+  {key:'pinky',  name:'새끼',   color:'#4dc3ff', ink:NAVY,   ids:[13,14,15,16]},
+  {key:'thumb',  name:'엄지',   color:'#ff5c5c', ink:'#fff', ids:[17,18,19,20,21]},
+  {key:'palm',   name:'손바닥', color:'#b085ff', ink:NAVY,   ids:[22,23]},
+  {key:'wrist',  name:'손목',   color:'#aab4c3', ink:NAVY,   ids:[24,25], optional:true},
+];
+const GMAP = Object.fromEntries(GROUPS.map(g => [g.key, g]));
+const DOF = {};
+['index','middle','ring','pinky'].forEach(k => {
+  const g = GMAP[k], n = g.name, i = g.ids;
+  DOF[i[0]] = {g:k, name:`${n} 뿌리마디 굽히기/펴기`, dir:`${n} 전체가 손바닥 쪽으로 숙였다가 다시 펴져요.`, wave:'uni'};
+  DOF[i[1]] = {g:k, name:`${n} 뿌리마디 옆으로 벌리기/모으기`, dir:`${n}가 옆 손가락에서 멀어졌다가 다시 붙어요.`, wave: k==='middle' ? 'bi' : 'abd'};
+  DOF[i[2]] = {g:k, name:`${n} 가운데마디 굽히기/펴기`, dir:`${n} 가운데 마디가 손바닥 쪽으로 접혔다가 펴져요.`, wave:'uni'};
+  DOF[i[3]] = {g:k, name:`${n} 끝마디 굽히기/펴기`, dir:`${n} 맨 끝 마디만 손바닥 쪽으로 접혔다가 펴져요.`, wave:'uni'};
+});
+DOF[6].dir = '중지가 왼쪽, 오른쪽으로 조금씩 기울어요.';
+Object.assign(DOF, {
+  17:{g:'thumb', name:'엄지 뿌리(손목 쪽) 굽히기/펴기', dir:'엄지 전체가 손바닥 앞으로 넘어왔다가 돌아가요.', wave:'uni'},
+  18:{g:'thumb', name:'엄지 뿌리 옆으로 벌리기/모으기', dir:'엄지가 검지에서 멀어졌다가 다시 붙어요.', wave:'abd'},
+  19:{g:'thumb', name:'엄지 가운데마디 굽히기/펴기', dir:'엄지 가운데 마디가 손바닥 쪽으로 접혔다가 펴져요.', wave:'uni'},
+  20:{g:'thumb', name:'엄지 가운데마디 살짝 옆으로 움직이기', dir:'엄지 윗부분이 좌우로 조금 흔들려요.', wave:'bi'},
+  21:{g:'thumb', name:'엄지 끝마디 굽히기/펴기', dir:'엄지 맨 끝 마디만 접혔다가 펴져요.', wave:'uni'},
+  22:{g:'palm',  name:'약지 쪽 손바닥뼈 살짝 접기', dir:'약지 아래 손바닥뼈가 앞으로 조금 접혀요.', wave:'uni'},
+  23:{g:'palm',  name:'새끼 쪽 손바닥뼈 살짝 접기', dir:'새끼 아래 손바닥뼈가 앞으로 조금 접혀요.', wave:'uni'},
+  24:{g:'wrist', name:'손목 위아래로 꺾기', dir:'손 전체가 손바닥 쪽, 손등 쪽으로 번갈아 꺾여요.', wave:'bi'},
+  25:{g:'wrist', name:'손목 좌우로 꺾기', dir:'손 전체가 엄지 쪽, 새끼 쪽으로 번갈아 꺾여요.', wave:'bi'},
+});
+const COMBOS = {
+  oppose:{ids:[17,18], amp:{17:1.65, 18:1}, uni:true, g:'thumb', num:'17+18', name:'마주 보기',
+          dir:'엄지가 손바닥 쪽으로 돌아 다른 손가락과 마주 봐요.', dur:3600},
+  cup:   {ids:[22,23], amp:{22:1, 23:1}, uni:true, g:'palm', num:'22+23', name:'물 뜨는 손',
+          dir:'두 손바닥뼈가 함께 접혀 손바닥이 오목해져요.', dur:3400},
+};
+
+/* ---------- 손 모양 (오른손 손바닥, 3D) ---------- */
+const D = Math.PI/180;
+const FING = {
+  index: {mcp:[372,350], carp:[338,556], phi:5,   len:[92,56,42],  w:40, abd:15, sign:1},
+  middle:{mcp:[310,335], carp:[306,552], phi:0,   len:[102,62,44], w:42, abd:8,  sign:1},
+  ring:  {mcp:[250,348], carp:[274,556], phi:-5,  len:[94,58,42],  w:39, abd:14, sign:-1, fold:22, shift:18, dof:22},
+  pinky: {mcp:[194,378], carp:[242,564], phi:-11, len:[72,42,36],  w:33, abd:18, sign:-1, fold:32, shift:30, dof:23},
+};
+const THUMB = {cmc:[385,560,10], phi:48, len:[85,62,50], w:[50,42,38]};
+const WRIST = [306,612,0], CEN = [300,430,0], FOCAL = 1700;
+const FULL = [40,60,600,680];
+const VIEWS = {front:[0,0], tilt:[-38,14], side:[-80,6]};
+
+const v = {}; for (let i=1;i<=25;i++) v[i]=0;
+let wristOn = false, activeIds = [], zoomKey = null, token = 0, touring = false;
+let vb = FULL.slice(), BR = 15, HR = 20;
+let yaw = VIEWS.tilt[0], pitch = VIEWS.tilt[1];
+
+/* ---------- SVG 만들기 ---------- */
+const svg = document.getElementById('svg');
+svg.setAttribute('viewBox', FULL.join(' '));
+const NS = 'http://www.w3.org/2000/svg';
+function el(name, attrs, parent){
+  const e = document.createElementNS(NS, name);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+const defs = el('defs', {}, svg);
+const grad = el('radialGradient', {id:'cupGrad'}, defs);
+el('stop', {offset:'0', 'stop-color':'#000', 'stop-opacity':'.75'}, grad);
+el('stop', {offset:'1', 'stop-color':'#000', 'stop-opacity':'0'}, grad);
+
+const forearm = el('g', {}, svg);
+const faO = el('line', {stroke:'#5d7190', 'stroke-linecap':'round'}, forearm);
+const faF = el('line', {stroke:'#14263f', 'stroke-linecap':'round'}, forearm);
+const hand = el('g', {id:'hand'}, svg);
+const palmG = el('g', {class:'palm'}, hand);
+const palmOut = el('path', {fill:'#b085ff', stroke:'#b085ff', 'stroke-linejoin':'round'}, palmG);
+const palmIn = el('path', {fill:'#1d2c4f', stroke:'#1d2c4f', 'stroke-linejoin':'round'}, palmG);
+const cupShade = el('ellipse', {fill:'url(#cupGrad)', opacity:0, 'pointer-events':'none'}, palmG);
+const metaBones = {};
+for (const k of ['index','middle','ring','pinky']){
+  const main = !!FING[k].dof;
+  metaBones[k] = {
+    main,
+    line: el('line', {stroke: main ? '#b085ff' : '#ffffff', 'stroke-opacity': main ? .95 : .22, 'stroke-linecap':'round'}, palmG),
+    joint: main ? el('circle', {r:8, fill:'#b085ff', stroke:'#fff', 'stroke-width':2}, palmG) : null,
+  };
+}
+
+const chains = {};
+function makeChain(key){
+  const g = GMAP[key];
+  const G = el('g', {class:'fg', 'data-key':key}, hand);
+  const c = {G, o:[], f:[], b:[], j:[]};
+  for (let i=0;i<3;i++) c.o.push(el('line', {stroke:g.color, 'stroke-linecap':'round'}, G));
+  for (let i=0;i<3;i++) c.f.push(el('line', {'stroke-linecap':'round'}, G));
+  for (let i=0;i<3;i++) c.b.push(el('line', {stroke:'#fff', 'stroke-opacity':.55, 'stroke-width':3, 'stroke-linecap':'round'}, G));
+  for (let i=0;i<3;i++) c.j.push(el('circle', {r:9, fill:g.color, stroke:'#fff', 'stroke-width':2}, G));
+  c.label = el('text', {class:'flabel', fill:g.color}, G);
+  c.label.textContent = g.name;
+  chains[key] = c;
+}
+['pinky','ring','middle','index','thumb'].forEach(makeChain);
+
+const halos = {}, leaders = {}, badges = {};
+const topG = el('g', {}, svg);
+const haloLayer = el('g', {}, topG);
+const leaderLayer = el('g', {}, topG);
+const badgeLayer = el('g', {}, topG);
+const wristLayer = el('g', {id:'wristLayer', style:'display:none'}, svg);
+const wristJoint = el('circle', {r:10, fill:'#aab4c3', stroke:'#fff', 'stroke-width':2}, wristLayer);
+for (let id=1; id<=25; id++){
+  const isWrist = id >= 24;
+  halos[id] = el('circle', {class:'halo', r:22}, isWrist ? wristLayer : haloLayer);
+  leaders[id] = el('line', {class:'leader'}, isWrist ? wristLayer : leaderLayer);
+}
+for (let id=1; id<=25; id++){
+  const g = GMAP[DOF[id].g], isWrist = id >= 24;
+  const b = el('g', {class:'badge', 'data-id':id, role:'button', tabindex:0, 'aria-label':`${id}번 ${DOF[id].name}`}, isWrist ? wristLayer : badgeLayer);
+  b.hit = el('circle', {r:20, fill:'transparent'}, b);
+  b.dot = el('circle', {class:'dot', r:15, fill:g.color, stroke:NAVY, 'stroke-width':2}, b);
+  const t = el('text', {fill:g.ink}, b); t.textContent = id;
+  b.addEventListener('click', e => { e.stopPropagation(); playOne(id); });
+  b.addEventListener('keydown', e => { if (e.key==='Enter' || e.key===' '){ e.preventDefault(); playOne(id); } });
+  badges[id] = b;
+}
+
+/* ---------- 자세 계산 (3D) ---------- */
+const add = (a,b,s=1) => [a[0]+b[0]*s, a[1]+b[1]*s, a[2]+b[2]*s];
+const sub = (a,b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+const c3 = p => [p[0], p[1], p[2]||0];
+function unit(a){ const l = Math.hypot(a[0],a[1],a[2]) || 1; return [a[0]/l, a[1]/l, a[2]/l]; }
+
+function metaPose(k){
+  const F = FING[k];
+  const a = F.dof ? v[F.dof]*F.fold*D : 0;
+  const dx = F.mcp[0]-F.carp[0], dy = F.mcp[1]-F.carp[1], L = Math.hypot(dx,dy);
+  const m = [F.carp[0] + dx*Math.cos(a) + (F.shift||0)*Math.sin(a), F.carp[1] + dy*Math.cos(a), L*Math.sin(a)];
+  return {m, a};
+}
+function fingerPose(k){
+  const F = FING[k], ids = GMAP[k].ids, mp = metaPose(k);
+  const th = (F.phi + mp.a/D*0.25)*D + v[ids[1]]*F.abd*D*F.sign;
+  const d = [Math.sin(th), -Math.cos(th)];
+  const a1 = mp.a*0.8 + v[ids[0]]*75*D, a2 = a1 + v[ids[2]]*95*D, a3 = a2 + v[ids[3]]*65*D;
+  const angs = [a1,a2,a3], pts = [mp.m];
+  // 굽히면 손바닥 앞(+z)으로 나옴
+  for (let i=0;i<3;i++) pts.push(add(pts[i], [d[0]*Math.cos(angs[i]), d[1]*Math.cos(angs[i]), Math.sin(angs[i])], F.len[i]));
+  return {pts, angs, meta:mp};
+}
+function thumbPose(){
+  const T = THUMB;
+  const th1 = (T.phi + v[18]*22)*D, th2 = th1 + v[20]*12*D;
+  const a1 = v[17]*75*D, a2 = a1 + v[19]*55*D, a3 = a2 + v[21]*70*D;
+  const angs = [a1,a2,a3], ths = [th1,th2,th2], pts = [T.cmc];
+  // 세로 축을 문 경첩처럼 돌아 손바닥 앞으로 넘어옴
+  for (let i=0;i<3;i++){
+    const s = Math.sin(ths[i]);
+    pts.push(add(pts[i], [s*Math.cos(angs[i]), -Math.cos(ths[i]), s*Math.sin(angs[i])], T.len[i]));
+  }
+  return {pts, angs};
+}
+// 손목 회전 → 보는 방향 회전 → 원근
+function proj(p, fixed){
+  let x = p[0], y = p[1], z = p[2]||0;
+  if (!fixed){
+    x -= WRIST[0]; y -= WRIST[1];
+    const f = v[24]*38*D, r = v[25]*20*D;
+    const y1 = y*Math.cos(f) + z*Math.sin(f), z1 = -y*Math.sin(f) + z*Math.cos(f);
+    const x2 = x*Math.cos(r) - y1*Math.sin(r), y2 = x*Math.sin(r) + y1*Math.cos(r);
+    x = x2 + WRIST[0]; y = y2 + WRIST[1]; z = z1;
+  }
+  x -= CEN[0]; y -= CEN[1];
+  const ya = yaw*D, pa = pitch*D;
+  const x1 = x*Math.cos(ya) + z*Math.sin(ya), z1 = -x*Math.sin(ya) + z*Math.cos(ya);
+  const y1 = y*Math.cos(pa) - z1*Math.sin(pa), z2 = y*Math.sin(pa) + z1*Math.cos(pa);
+  const s = FOCAL/(FOCAL - z2);
+  return [CEN[0]+x1*s, CEN[1]+y1*s, z2, s];
+}
+function smooth(pts){
+  const n = pts.length, r = p => p[0].toFixed(1)+','+p[1].toFixed(1);
+  let s = 'M'+r(pts[0]);
+  for (let i=0;i<n;i++){
+    const p0=pts[(i-1+n)%n], p1=pts[i], p2=pts[(i+1)%n], p3=pts[(i+2)%n];
+    const c1=[p1[0]+(p2[0]-p0[0])/6, p1[1]+(p2[1]-p0[1])/6];
+    const c2=[p2[0]-(p3[0]-p1[0])/6, p2[1]-(p3[1]-p1[1])/6];
+    s += 'C'+r(c1)+' '+r(c2)+' '+r(p2);
+  }
+  return s+'Z';
+}
+function setLine(l, a, b){ l.setAttribute('x1',a[0].toFixed(1)); l.setAttribute('y1',a[1].toFixed(1)); l.setAttribute('x2',b[0].toFixed(1)); l.setAttribute('y2',b[1].toFixed(1)); }
+function drawChain(key, pts, lens, widths){
+  const c = chains[key], color = GMAP[key].color, q = pts.map(p => proj(p));
+  for (let i=0;i<3;i++){
+    const s = (q[i][3]+q[i+1][3])/2;
+    setLine(c.o[i], q[i], q[i+1]); c.o[i].setAttribute('stroke-width', ((widths[i]+6)*s).toFixed(1));
+    setLine(c.f[i], q[i], q[i+1]); c.f[i].setAttribute('stroke-width', (widths[i]*s).toFixed(1));
+    const near = Math.max(0, Math.min(1, (q[i+1][2]-q[i][2])/lens[i]));
+    c.f[i].style.stroke = `color-mix(in srgb, ${color} ${Math.round(24+34*near)}%, ${NAVY})`;
+    setLine(c.b[i], q[i], q[i+1]);
+    c.j[i].setAttribute('cx', q[i][0].toFixed(1)); c.j[i].setAttribute('cy', q[i][1].toFixed(1));
+    c.j[i].setAttribute('r', (9*q[i][3]).toFixed(1));
+  }
+  c.z = (q[0][2]+q[1][2]+q[2][2]+q[3][2])/4;
+  return q;
+}
+
+const jointPos = {}, badgePos = {}, P2 = {};
+function setJB(id, joint, badge, fixed){ jointPos[id] = proj(joint, fixed); badgePos[id] = proj(badge, fixed); }
+function render(){
+  const P = {};
+  for (const k of ['index','middle','ring','pinky']){
+    const F = FING[k], p = fingerPose(k), ids = GMAP[k].ids, carp = c3(F.carp); P[k] = p;
+    const q = drawChain(k, p.pts, F.len, [F.w, F.w*.94, F.w*.88]);
+    const cq = proj(carp), mb = metaBones[k];
+    setLine(mb.line, cq, q[0]); mb.line.setAttribute('stroke-width', ((mb.main ? 5 : 3)*cq[3]).toFixed(1));
+    if (mb.joint){ mb.joint.setAttribute('cx', cq[0].toFixed(1)); mb.joint.setAttribute('cy', cq[1].toFixed(1)); }
+    const down = unit(sub(carp, p.pts[0]));
+    setJB(ids[0], p.pts[0], p.pts[0]);
+    setJB(ids[1], p.pts[0], add(p.pts[0], down, 38));
+    setJB(ids[2], p.pts[1], p.pts[1]);
+    setJB(ids[3], p.pts[2], p.pts[2]);
+    if (F.dof) setJB(F.dof, carp, add(carp, sub(p.pts[0], carp), .3));
+    const lab = chains[k].label, top = q.reduce((a,b) => b[1] < a[1] ? b : a);
+    lab.setAttribute('x', q[3][0].toFixed(1)); lab.setAttribute('y', (top[1]-36).toFixed(1));
+    lab.setAttribute('opacity', Math.cos(p.angs[2]) > .5 ? 1 : 0);
+    P2[k] = [...q, badgePos[ids[1]]];
+  }
+  const t = thumbPose();
+  const tq = drawChain('thumb', t.pts, THUMB.len, THUMB.w);
+  setJB(17, t.pts[0], t.pts[0]);
+  setJB(18, t.pts[0], add(t.pts[0], [34,20,0]));
+  setJB(19, t.pts[1], t.pts[1]);
+  setJB(20, t.pts[1], add(t.pts[1], [24,28,0]));
+  setJB(21, t.pts[2], t.pts[2]);
+  const tl = chains.thumb.label;
+  tl.setAttribute('x', (tq[3][0]+10).toFixed(1)); tl.setAttribute('y', (tq[3][1]-36).toFixed(1));
+  tl.setAttribute('opacity', (v[17]<.3 && v[19]<.3 && v[21]<.3) ? 1 : 0);
+  P2.thumb = [...tq, badgePos[18], badgePos[20]];
+
+  // 손바닥 (두께가 있는 판처럼 보이게 굵은 테두리 두 겹)
+  const pm = P.pinky.pts[0], rm = P.ring.pts[0], mm = P.middle.pts[0], im = P.index.pts[0];
+  const wl = [246,622,0], po = add(pm, [-25,6,0]);
+  const hyp = [wl[0]+(po[0]-wl[0])*.45-14, wl[1]+(po[1]-wl[1])*.45, po[2]*.45];
+  const pq = [
+    wl, hyp, po, add(pm,[-6,-20,0]), add(rm,[0,-21,0]), add(mm,[0,-21,0]), add(im,[6,-21,0]),
+    add(im,[25,4,0]), [404,455,0], [412,560,0], [370,622,0],
+  ].map(p => proj(p));
+  const pd = smooth(pq), ps = pq.reduce((a,p) => a+p[3], 0)/pq.length;
+  palmOut.setAttribute('d', pd); palmOut.setAttribute('stroke-width', (24*ps).toFixed(1));
+  palmIn.setAttribute('d', pd);  palmIn.setAttribute('stroke-width', (18*ps).toFixed(1));
+  P2.palm = pq;
+  const cc = proj([292,470,0]);
+  cupShade.setAttribute('cx', cc[0].toFixed(1)); cupShade.setAttribute('cy', cc[1].toFixed(1));
+  cupShade.setAttribute('rx', (78*Math.abs(Math.cos(yaw*D))+8).toFixed(1)); cupShade.setAttribute('ry', (96*Math.cos(pitch*D)).toFixed(1));
+  cupShade.setAttribute('opacity', Math.min(1, (Math.max(0,v[22])+Math.max(0,v[23]))*.42));
+
+  // 멀리 있는 것부터 그리기
+  const order = [{g:palmG, z: pq.reduce((a,p) => a+p[2], 0)/pq.length - 3}, ...Object.values(chains).map(c => ({g:c.G, z:c.z}))];
+  order.sort((a,b) => a.z - b.z);
+  if (order.some((o,i) => hand.children[i] !== o.g)) order.forEach(o => hand.appendChild(o.g));
+
+  // 팔뚝·손목
+  const fa = proj([306,600,0], true), fb = proj([306,820,0], true);
+  setLine(faO, fa, fb); faO.setAttribute('stroke-width', (120*fa[3]).toFixed(1));
+  setLine(faF, fa, fb); faF.setAttribute('stroke-width', (114*fa[3]).toFixed(1));
+  const wq = proj(WRIST, true);
+  wristJoint.setAttribute('cx', wq[0].toFixed(1)); wristJoint.setAttribute('cy', wq[1].toFixed(1));
+  jointPos[24] = jointPos[25] = wq;
+  badgePos[24] = [wq[0]-42, wq[1]+48]; badgePos[25] = [wq[0]+42, wq[1]+48];
+
+  const anyActive = activeIds.length > 0;
+  for (let id=1; id<=25; id++){
+    const bp = badgePos[id], jp = jointPos[id], b = badges[id], on = activeIds.includes(id);
+    const s = BR/15 * (on ? 1.25 : 1);
+    b.setAttribute('transform', `translate(${bp[0].toFixed(1)} ${bp[1].toFixed(1)}) scale(${s.toFixed(3)})`);
+    b.hit.setAttribute('r', (HR/s).toFixed(1));
+    b.dot.setAttribute('stroke', on ? '#fff' : NAVY);
+    b.dot.setAttribute('stroke-width', on ? 3 : 2);
+    b.style.opacity = !anyActive || on ? 1 : .22;
+    const far = Math.hypot(bp[0]-jp[0], bp[1]-jp[1]) > 1;
+    leaders[id].style.display = far ? '' : 'none';
+    if (far) setLine(leaders[id], jp, bp);
+    leaders[id].style.opacity = !anyActive || on ? 1 : .2;
+    halos[id].setAttribute('cx', jp[0].toFixed(1)); halos[id].setAttribute('cy', jp[1].toFixed(1));
+    halos[id].setAttribute('r', Math.max(14, BR*1.5).toFixed(1));
+    halos[id].classList.toggle('on', on);
+  }
+}
+
+function applyDim(){
+  const gs = new Set(activeIds.map(id => DOF[id].g));
+  const any = gs.size > 0, wristOnly = any && [...gs].every(k => k==='wrist');
+  for (const k in chains){
+    let o = 1;
+    if (any && !wristOnly){
+      if (gs.has(k)) o = 1;
+      else if (gs.has('palm') && ((k==='ring' && activeIds.includes(22)) || (k==='pinky' && activeIds.includes(23)))) o = .6;
+      else o = .2;
+    }
+    chains[k].G.style.opacity = o;
+  }
+  palmG.style.opacity = !any || wristOnly || gs.has('palm') ? 1 : .35;
+  forearm.style.opacity = !any || wristOnly ? 1 : .4;
+  document.querySelectorAll('.nbtn').forEach(b => b.classList.toggle('on', activeIds.includes(+b.dataset.id)));
+}
+
+/* ---------- 돌려 보기 ---------- */
+const clamp = (n,a,b) => Math.max(a, Math.min(b, n));
+let viewAnim = 0;
+function markView(){
+  document.querySelectorAll('.views button').forEach(b => {
+    const t = VIEWS[b.dataset.view];
+    b.classList.toggle('on', Math.abs(t[0]-yaw) < 1 && Math.abs(t[1]-pitch) < 1);
+  });
+}
+function viewTo(name){
+  const [ty, tp] = VIEWS[name], fy = yaw, fp = pitch, t0 = performance.now(), my = ++viewAnim;
+  const step = now => {
+    if (my !== viewAnim) return;
+    const t = Math.min(1, (now-t0)/420), e = t<.5 ? 2*t*t : 1-Math.pow(-2*t+2,2)/2;
+    yaw = fy+(ty-fy)*e; pitch = fp+(tp-fp)*e; render();
+    if (t<1) requestAnimationFrame(step); else markView();
+  };
+  requestAnimationFrame(step);
+  setTimeout(() => { if (my===viewAnim){ yaw = ty; pitch = tp; render(); markView(); } }, 500);
+}
+document.querySelectorAll('.views button').forEach(b => b.addEventListener('click', () => viewTo(b.dataset.view)));
+let drag = null, dragged = false;
+svg.addEventListener('pointerdown', e => {
+  if (e.target.closest('.badge')) return;
+  drag = {x:e.clientX, y:e.clientY, yaw, pitch, moved:false};
+});
+window.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const dx = e.clientX-drag.x, dy = e.clientY-drag.y;
+  if (!drag.moved && Math.hypot(dx,dy) < 6) return;
+  drag.moved = true; viewAnim++;
+  yaw = clamp(drag.yaw + dx*.45, -88, 88);
+  pitch = clamp(drag.pitch - dy*.3, -40, 40);
+  svg.classList.add('dragging'); render(); markView();
+});
+function endDrag(){
+  if (drag && drag.moved){ dragged = true; setTimeout(() => dragged = false, 60); }
+  drag = null; svg.classList.remove('dragging');
+}
+window.addEventListener('pointerup', endDrag);
+window.addEventListener('pointercancel', endDrag);
+
+/* ---------- 확대 ---------- */
+function updateScale(){
+  const r = svg.getBoundingClientRect();
+  if (!r.width) return;
+  const scale = Math.min(r.width/vb[2], r.height/vb[3]);
+  BR = Math.max(6, Math.min(18, 17/scale));
+  HR = Math.max(BR+2, 20/scale);
+}
+function regionOf(key){
+  const pts = P2[key], pad = key==='palm' ? 45 : 58;
+  const xs = pts.map(p=>p[0]), ys = pts.map(p=>p[1]);
+  const x0 = Math.min(...xs)-pad, y0 = Math.min(...ys)-pad;
+  return [x0, y0, Math.max(...xs)+pad-x0, Math.max(...ys)+pad-y0];
+}
+let zoomAnim = 0;
+function zoomTo(key){
+  if (key === zoomKey) return;
+  zoomKey = key;
+  document.getElementById('stage').classList.toggle('zoomed', !!key);
+  const from = vb.slice(), to = key ? regionOf(key) : FULL, t0 = performance.now(), my = ++zoomAnim;
+  const step = now => {
+    if (my !== zoomAnim) return;
+    const t = Math.min(1, (now-t0)/380), e = t<.5 ? 2*t*t : 1-Math.pow(-2*t+2,2)/2;
+    vb = from.map((a,i) => a+(to[i]-a)*e);
+    svg.setAttribute('viewBox', vb.map(n=>n.toFixed(1)).join(' '));
+    updateScale(); render();
+    if (t<1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+  // 화면이 가려져 있어도 최종 상태는 맞춰 둠
+  setTimeout(() => { if (my===zoomAnim){ vb = to.slice(); svg.setAttribute('viewBox', vb.join(' ')); updateScale(); render(); } }, 450);
+}
+for (const k in chains) chains[k].G.addEventListener('click', () => { if (!dragged) zoomTo(k); });
+palmG.addEventListener('click', () => { if (!dragged) zoomTo('palm'); });
+document.getElementById('zoomOut').addEventListener('click', () => zoomTo(null));
+
+/* ---------- 재생 ---------- */
+const WAVE = {
+  uni: t => (1-Math.cos(4*Math.PI*t))/2,
+  bi:  t => Math.sin(4*Math.PI*t),
+  abd: t => { const s = Math.sin(4*Math.PI*t); return s>0 ? s : .3*s; },
+};
+function resetV(){ for (let i=1;i<=25;i++) v[i]=0; }
+function stepOf(id){ const d = DOF[id]; return {ids:[id], g:d.g, num:String(id), name:d.name, dir:d.dir, dur:2600}; }
+function animate(step, tk){
+  return new Promise(res => {
+    const t0 = performance.now();
+    const frame = now => {
+      if (tk !== token) return res(false);
+      const t = Math.min(1, (now-t0)/step.dur);
+      for (const id of step.ids){
+        const w = step.uni ? WAVE.uni : WAVE[DOF[id].wave];
+        v[id] = w(t) * (step.amp ? step.amp[id] : 1);
+      }
+      render();
+      if (t<1) requestAnimationFrame(frame);
+      else { for (const id of step.ids) v[id]=0; render(); res(true); }
+    };
+    requestAnimationFrame(frame);
+  });
+}
+const wait = ms => new Promise(r => setTimeout(r, ms));
+function show(step){
+  activeIds = step.ids.slice();
+  const g = GMAP[step.g];
+  const num = document.getElementById('cardNum');
+  num.textContent = step.num; num.style.background = g.color; num.style.color = g.ink;
+  document.getElementById('cardGrp').textContent = g.name;
+  document.getElementById('cardName').textContent = step.name;
+  document.getElementById('cardDir').textContent = step.dir;
+  if (zoomKey && zoomKey !== step.g) zoomTo(null);
+  applyDim(); render();
+}
+function clearActive(){ activeIds = []; applyDim(); render(); }
+async function runSeq(steps, counting){
+  const tk = ++token; resetV(); touring = !!counting; updateTourBtn();
+  if (counting){ zoomTo(null); setCount(0); }
+  for (let i=0; i<steps.length; i++){
+    if (counting) setCount(i+1);
+    show(steps[i]);
+    if (!(await animate(steps[i], tk))) return;
+    await wait(200);
+    if (tk !== token) return;
+  }
+  touring = false; updateTourBtn(); clearActive(); if (counting) setCount(steps.length);
+}
+function stop(){ token++; resetV(); touring = false; updateTourBtn(); clearActive(); }
+function playOne(id){ runSeq([stepOf(id)]); }
+function playGroup(key){ runSeq(GMAP[key].ids.map(stepOf)); }
+function shownGroups(){ return GROUPS.filter(g => !g.optional || wristOn); }
+function tourIds(){ return shownGroups().flatMap(g => g.ids); }
+function playTour(){ runSeq(tourIds().map(id => ({...stepOf(id), dur:2000})), true); }
+
+/* ---------- 카운터·목록 ---------- */
+let count = 0;
+function setCount(n){
+  count = n;
+  document.getElementById('count').textContent = n;
+  let start = 0;
+  document.querySelectorAll('#sum .chip').forEach(ch => {
+    const len = +ch.dataset.len;
+    ch.classList.toggle('off', touring && n <= start);
+    start += len;
+  });
+  const tot = document.querySelector('#sum .total');
+  if (tot) tot.classList.toggle('off', touring && n < start);
+}
+function buildSum(){
+  const sum = document.getElementById('sum'); sum.innerHTML = '';
+  const gs = shownGroups(); let total = 0;
+  gs.forEach((g,i) => {
+    if (i){ const op = document.createElement('span'); op.className='op'; op.textContent='+'; sum.appendChild(op); }
+    const ch = document.createElement('span'); ch.className='chip'; ch.dataset.len = g.ids.length;
+    ch.style.background = g.color; ch.textContent = `${g.name} ${g.ids.length}`; sum.appendChild(ch);
+    total += g.ids.length;
+  });
+  const eq = document.createElement('span'); eq.className='total'; eq.textContent = `= ${total}`; sum.appendChild(eq);
+  document.getElementById('countTotal').textContent = `/ ${total}`;
+}
+function buildGroups(){
+  const box = document.getElementById('groups'); box.innerHTML = '';
+  shownGroups().forEach(g => {
+    const row = document.createElement('div'); row.className = 'grow';
+    const nb = document.createElement('button'); nb.className='gname'; nb.textContent = g.name;
+    nb.style.borderColor = g.color; nb.style.color = g.color;
+    nb.setAttribute('aria-label', `${g.name} 번호 차례로 보기`);
+    nb.addEventListener('click', () => playGroup(g.key)); row.appendChild(nb);
+    g.ids.forEach(id => {
+      const b = document.createElement('button'); b.className='nbtn'; b.dataset.id = id; b.textContent = id;
+      b.style.background = g.color; b.style.color = g.ink; b.title = DOF[id].name;
+      b.setAttribute('aria-label', `${id}번 ${DOF[id].name}`);
+      b.addEventListener('click', () => playOne(id)); row.appendChild(b);
+    });
+    const combo = g.key==='thumb' ? 'oppose' : g.key==='palm' ? 'cup' : null;
+    if (combo){
+      const c = COMBOS[combo], x = document.createElement('button'); x.className='xbtn';
+      x.style.borderColor = g.color; x.style.color = g.color;
+      x.textContent = `${c.num} 함께 ▶ ${c.name}`;
+      x.addEventListener('click', () => runSeq([c])); row.appendChild(x);
+    }
+    box.appendChild(row);
+  });
+}
+const tourBtn = document.getElementById('tourBtn');
+function updateTourBtn(){ tourBtn.textContent = touring ? '■ 멈추기' : '▶ 처음부터 다 보기'; }
+tourBtn.addEventListener('click', () => touring ? stop() : playTour());
+document.getElementById('wristToggle').addEventListener('change', e => {
+  stop(); wristOn = e.target.checked;
+  wristLayer.style.display = wristOn ? '' : 'none';
+  buildSum(); buildGroups(); setCount(0);
+});
+
+/* ---------- 시작 ---------- */
+buildSum(); buildGroups();
+updateScale(); render(); markView(); setCount(0);
+window.addEventListener('resize', () => { updateScale(); render(); });
+</script>
+</body>
+</html>
